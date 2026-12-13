@@ -1,6 +1,4 @@
-﻿using BoneLib;
-using BoneLib.BoneMenu;
-using MelonLoader;
+﻿using MelonLoader;
 using Il2CppSLZ.Interaction;
 using Harmony;
 using UnityEngine;
@@ -8,9 +6,12 @@ using Il2CppSLZ.Marrow;
 using System.Runtime;
 using System.Runtime.CompilerServices;
 using Il2CppSLZ.Marrow.Interaction;
+using MenuHelper;
+using BoneLib;
+using BoneLib.BoneMenu;
 
 
-[assembly: MelonInfo(typeof(InteractableSettings.InteractableSettingsMod), "Interactable Settings", "1.0.0", "triangle", "https://thunderstore.io/c/bonelab/p/triangle/InteractableSettings")]
+[assembly: MelonInfo(typeof(InteractableSettings.InteractableSettingsMod), "Interactable Settings", "1.1.0", "triangle", "https://thunderstore.io/c/bonelab/p/triangle/InteractableSettings")]
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
 namespace InteractableSettings
@@ -35,6 +36,7 @@ namespace InteractableSettings
         public static MelonPreferences_Entry<bool> InteractableIcon_HandHover_Enabled;
         public static MelonPreferences_Entry<bool> InteractableIcon_FarHandHover_Enabled;
         public static MelonPreferences_Entry<ForcePullMode> ForcePullGrip_ForcePullMode;
+        public static MelonPreferences_Entry<bool> ForcePullGrip_Magazines_Enabled;
         public static MelonPreferences_Entry<bool> ForcePullGrip_Collision_Enabled;
         public static MelonPreferences_Entry<bool> ForcePullGrip_ForcePullThroughObjects_Enabled;
         public static MelonPreferences_Entry<float> ForcePullGrip_MaxForce;
@@ -59,6 +61,7 @@ namespace InteractableSettings
                 Page BoneMenu_ForcePullGripPage = BoneMenu_MainPage.CreatePage("Force Pull Grip", Color.cyan);
                 {
                     BoneMenu_ForcePullGripPage.CreateEnumPref("Force Pull", Color.cyan, ref ForcePullGrip_ForcePullMode, OnChangeForcePullMode, prefDefaultValue: ForcePullMode.ON);
+                    BoneMenu_ForcePullGripPage.CreateBoolPref("Force Pull Magazines", Color.cyan, ref ForcePullGrip_Magazines_Enabled, prefDefaultValue: true, tooltip: "This setting is overridden when Force Pull mode is set to OFF or ANYTHING");
                     BoneMenu_ForcePullGripPage.CreateBoolPref("Force Pull Collision", Color.cyan, ref ForcePullGrip_Collision_Enabled, prefDefaultValue: true);
                     BoneMenu_ForcePullGripPage.CreateBoolPref("Force Pull Through Objects", Color.cyan, ref ForcePullGrip_ForcePullThroughObjects_Enabled, OnEnableForcePullThroughObjects, prefDefaultValue: false);
                     FPGMaxForce = BoneMenu_ForcePullGripPage.CreateFloatPref("Force Pull Max Force", Color.cyan, ref ForcePullGrip_MaxForce, 50f, -500000f, 500000f, prefDefaultValue: 250f);
@@ -139,10 +142,11 @@ namespace InteractableSettings
 
 
     [HarmonyLib.HarmonyPatch]
-    public static class Patches
+    public class Patches
     {
         private const float ForcePullGripIdentifier = -57f;      // These are arbitrarily set identifying numbers that are unlikely to be set by anyone else. 
         private const float ExtraForcePullGripIdentifier = -58f; // The max speed property doesn't work anyways, so this should not be a problem.
+        private const float MagazineForcePullGripIdentifier = -59f;
 
         // Interactable Icon Hand Hover disable
         [HarmonyLib.HarmonyPatch(typeof(InteractableIcon), "MyHandHoverBegin")]
@@ -165,7 +169,8 @@ namespace InteractableSettings
         [HarmonyLib.HarmonyPrefix]
         public static bool ForcePullGrip_Mode(Grip __instance)
         {
-            if (__instance)
+            var __instance_ForcePullGrip = __instance.GetComponent<ForcePullGrip>();
+            if (__instance && __instance_ForcePullGrip)
             {
                 switch (InteractableSettingsMod.ForcePullGrip_ForcePullMode.Value)
                 {
@@ -173,9 +178,13 @@ namespace InteractableSettings
                         return false;
 
                     case InteractableSettingsMod.ForcePullMode.ON:         // Only force pulls if not using either identifier float
-                        if (__instance.GetComponent<ForcePullGrip>() && __instance.GetComponent<ForcePullGrip>().maxSpeed != ForcePullGripIdentifier && __instance.GetComponent<ForcePullGrip>().maxSpeed != ExtraForcePullGripIdentifier)
+                        if (__instance_ForcePullGrip.maxSpeed != ForcePullGripIdentifier && __instance_ForcePullGrip.maxSpeed != ExtraForcePullGripIdentifier)
                         {
-                            return true;
+                            if (!InteractableSettingsMod.ForcePullGrip_Magazines_Enabled.Value && __instance_ForcePullGrip.maxSpeed == MagazineForcePullGripIdentifier) // Doesn't allow force pull if magazine force pulling is disabled
+                            {
+                                return false;
+                            }
+                            else return true;
                         }
                         else return false;
 
@@ -183,7 +192,11 @@ namespace InteractableSettings
                         return true;
 
                     case InteractableSettingsMod.ForcePullMode.PER_ENTITY: // Disallow force pull on identified "extra" force pulls
-                        if (__instance.GetComponent<ForcePullGrip>() && __instance.GetComponent<ForcePullGrip>().maxSpeed == ExtraForcePullGripIdentifier)
+                        if (__instance_ForcePullGrip.maxSpeed == ExtraForcePullGripIdentifier)
+                        {
+                            return false;
+                        }
+                        if (!InteractableSettingsMod.ForcePullGrip_Magazines_Enabled.Value && __instance_ForcePullGrip.maxSpeed == MagazineForcePullGripIdentifier) // Doesn't allow force pull if magazine force pulling is disabled
                         {
                             return false;
                         }
@@ -193,7 +206,7 @@ namespace InteractableSettings
                         return true;
                 }
             }
-            return true;
+            return false;
         }
 
         // Force Pull Grip collision disable + Force Pull Max Force override
@@ -228,7 +241,10 @@ namespace InteractableSettings
         {
             if(__instance.GetType() != typeof(GenericGrip))
             {         // Execute if is not a Generic Grip because it can't be force pulled
-                if (!__instance.GetComponent<ForcePullGrip>())
+                { // Execute if the force 
+                    
+                }
+                    if (!__instance.GetComponent<ForcePullGrip>())
                 {     // Execute if there is no Force Pull Grip on the grip
                     if (!__instance.transform.root.gameObject.GetComponentInChildren<ForcePullGrip>())
                     { // Execute if there are no Force Pull Grips on the entire entity
@@ -238,6 +254,10 @@ namespace InteractableSettings
                     {     // Execute if there is at least one Force Pull Grip already
                         __instance.gameObject.AddComponent<ForcePullGrip>().maxSpeed = ExtraForcePullGripIdentifier;
                     }
+                }
+                if (__instance.GetComponentInParent<Magazine>() && __instance.GetComponent<ForcePullGrip>())
+                { // Execute if the Force Pull Grip is that of a magazine
+                    __instance.GetComponent<ForcePullGrip>().maxSpeed = MagazineForcePullGripIdentifier;
                 }
             }
         }
