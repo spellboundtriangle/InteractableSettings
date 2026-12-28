@@ -3,7 +3,7 @@ Interactable Settings mod for BONELAB
 
 ## Features
 - Disabling Interactable Icon
-- Disabling Force Pull Grip
+- Disabling Force Pull Grip (and specific setting for magazines)
 - Disabling object collision during force pull
 - Overriding force pull max force
 - Allowing force pulling more objects
